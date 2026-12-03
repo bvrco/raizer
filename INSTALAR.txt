@@ -1,0 +1,26 @@
+RAIZER  -  by bvrco.flp   (VST3 para FL Studio, Windows 64 bits)
+======================================================================
+
+INSTALAR (2 minutos)
+  1) Cierra FL Studio.
+  2) Clic derecho en "instalar.bat" > "Ejecutar como administrador".
+     (Copia la carpeta Raizer.vst3 a C:\Program Files\Common Files\VST3)
+     Si prefieres hacerlo a mano: copia la carpeta "Raizer.vst3" ahi mismo.
+  3) Abre FL Studio > Options > Manage plugins > "Find plugins" (Start scan).
+     Si no aparece, comprueba que C:\Program Files\Common Files\VST3 esta en la lista de carpetas de busqueda.
+  4) Marca Raizer en la lista (la estrella) y listo.
+
+USARLO (hacer un riser rapido)
+  1) Mixer: elige un inserto (el canal donde suena tu voz / sample) y carga Raizer en un slot de efectos.
+  2) En Raizer pulsa REC (arma la grabacion: empieza cuando entra sonido).
+  3) Dale Play en FL para que suene lo que quieres grabar. Pulsa STOP en Raizer para terminar
+     (o elige un largo en "Rec" para que pare solo).
+  4) Mueve REVERSE, GATE, REVERB, PITCH, FILTER, FADE... el audio se vuelve a procesar al instante.
+     PREVIEW lo escucha.
+  5) Arrastra el boton "ARRASTRAR AL PLAYLIST" hasta el playlist de FL: se crea un WAV de 24 bits.
+     Los WAV se guardan en Documentos\Raizer. Clic derecho en ese boton = "Guardar como..." o abrir la carpeta.
+
+NOTAS
+  - Es un plugin sin firmar: si Windows SmartScreen o tu antivirus avisa, es normal. "Mas informacion > Ejecutar de todas formas".
+  - Raizer-Standalone.exe es el mismo plugin como programa suelto, por si quieres probar la interfaz sin FL.
+  - Tambien puedes mover el .vst3 a otra carpeta de plugins VST3 que tengas configurada en FL.
