@@ -6,9 +6,16 @@ on:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Verificar herramientas
+        run: |
+          cmake --version
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
 
       - name: Configurar
         run: cmake -B build -G "Visual Studio 17 2022" -A x64
@@ -25,7 +32,8 @@ jobs:
           Copy-Item INSTALAR.txt dist/
           Copy-Item instalar.bat dist/
 
-      - uses: actions/upload-artifact@v4
+      - name: Subir compilación
+        uses: actions/upload-artifact@v4
         with:
           name: Raizer-Windows
-          path: dist
+          path: dist/
