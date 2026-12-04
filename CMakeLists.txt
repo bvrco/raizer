@@ -22,7 +22,7 @@ juce_add_plugin(Raizer
     IS_SYNTH                 FALSE
     NEEDS_MIDI_INPUT         FALSE
     NEEDS_MIDI_OUTPUT        FALSE
-    FORMATS                  VST3 Standalone
+    FORMATS                  VST3 AU Standalone
     VST3_CATEGORIES          Fx
     PRODUCT_NAME             "Raizer"
     COPY_PLUGIN_AFTER_BUILD  FALSE)
