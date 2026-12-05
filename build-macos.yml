@@ -1,0 +1,42 @@
+name: Build macOS (VST3 + AU)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'CMakeLists.txt'
+      - '*.cpp'
+      - '*.h'
+      - '.github/workflows/build-macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up CMake
+        run: cmake --version
+
+      - name: Configure universal macOS build
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3, AU and Standalone
+        run: cmake --build build --config Release --parallel 3
+
+      - name: Upload macOS plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raizer-macOS-universal
+          path: build/Raizer_artefacts/Release/
+          if-no-files-found: error
+          retention-days: 30

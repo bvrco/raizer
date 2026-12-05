@@ -62,6 +62,19 @@ public:
     bool hasClip() const { return clipLength.load() > 0; }
     float getPlayProgress() const;
     int getRecordedSamples() const { return recWritePos.load(); }
+
+    // ---- Selección sobre la toma cruda (fracciones 0..1) ----
+    int   getTakeSamples() const;                       // muestras válidas de la toma (0 si no hay)
+    int   getTakeVersion() const { return takeVersion.load(); }
+    float getSelStart() const { return selA.load(); }
+    float getSelEnd() const   { return selB.load(); }
+    bool  hasPartialSelection() const { return selA.load() > 0.0005f || selB.load() < 0.9995f; }
+    void  setSelection (float startNorm, float endNorm);   // mientras se arrastra (no reprocesa)
+    void  commitSelection();                               // reprocesa con la selección actual
+    void  selectAll();
+    bool  trimToSelection();                               // recorta la toma a la selección (con deshacer)
+    bool  undoTrim();
+    bool  canUndoTrim() const { return backupLen.load() > 0; }
     const juce::AudioBuffer<float>& getRecordBuffer() const { return recBuffer; }
     float getInputLevel() const { return inputLevel.load(); }
     double getHostBpm() const { return hostBpm.load(); }
@@ -87,6 +100,14 @@ private:
     juce::AudioBuffer<float> recBuffer;
     std::atomic<int> recWritePos { 0 };
     std::atomic<RecState> recState { RecState::Idle };
+
+    // Selección (fracciones de la toma) y copia para deshacer el recorte
+    std::atomic<float> selA { 0.f }, selB { 1.f };
+    std::atomic<int> takeVersion { 0 };
+    juce::AudioBuffer<float> trimBackup;
+    std::atomic<int> backupLen { 0 };
+    float backupSelA = 0.f, backupSelB = 1.f;
+    void getSelectionSamples (int totalLen, int& s0, int& s1) const;
 
     // Reproducción
     std::atomic<bool> playing { false };

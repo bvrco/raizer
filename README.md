@@ -3,6 +3,13 @@
 Efecto VST3 para hacer risers en reversa rapido: graba lo que suena en el canal, aplica reversa, gate (troceado),
 reverb, pitch, filtro y fade, y arrastra el WAV resultante al playlist de FL Studio.
 
+## Seleccionar y recortar la toma
+
+Tras grabar, el visor muestra la toma cruda (arriba) y el resultado procesado (abajo). Arrastra sobre la toma para
+elegir la parte que lleva el efecto (manijas para ajustar, arrastrar dentro para mover, doble clic = todo).
+**RECORTAR** corta la toma a esa seleccion y **DESHACER** la restaura. El efecto, la vista previa y el WAV exportado
+usan solo la parte seleccionada.
+
 ## Obtener el .vst3 sin instalar nada (GitHub Actions)
 
 1. Crea una cuenta en https://github.com (gratis) y un repositorio nuevo, por ejemplo `raizer` (privado esta bien).

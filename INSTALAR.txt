@@ -15,9 +15,15 @@ USARLO (hacer un riser rapido)
   2) En Raizer pulsa REC (arma la grabacion: empieza cuando entra sonido).
   3) Dale Play en FL para que suene lo que quieres grabar. Pulsa STOP en Raizer para terminar
      (o elige un largo en "Rec" para que pare solo).
-  4) Mueve REVERSE, GATE, REVERB, PITCH, FILTER, FADE... el audio se vuelve a procesar al instante.
+  4) ELEGIR LA PARTE CON EFECTO: al terminar de grabar veras dos carriles. El de arriba (TOMA) es lo grabado:
+     arrastra sobre la onda para seleccionar una parte, mueve las manijas rojas para ajustar el inicio y el final,
+     arrastra dentro de la seleccion para desplazarla, y doble clic para volver a seleccionar todo.
+     El carril de abajo (RESULTADO) es solo esa parte ya con el efecto. La seleccion no borra nada.
+     - RECORTAR: corta la toma de verdad a la seleccion (DESHACER lo revierte).
+     - SELECCIONAR TODO: vuelve a la toma completa.
+  5) Mueve REVERSE, GATE, REVERB, PITCH, FILTER, FADE... el audio se vuelve a procesar al instante.
      PREVIEW lo escucha.
-  5) Arrastra el boton "ARRASTRAR AL PLAYLIST" hasta el playlist de FL: se crea un WAV de 24 bits.
+  6) Arrastra el boton "ARRASTRAR AL PLAYLIST" hasta el playlist de FL: se crea un WAV de 24 bits.
      Los WAV se guardan en Documentos\Raizer. Clic derecho en ese boton = "Guardar como..." o abrir la carpeta.
 
 NOTAS

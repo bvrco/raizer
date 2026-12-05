@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 
 using namespace juce;
 
@@ -125,6 +126,9 @@ void RaizerProcessor::prepareToPlay (double sampleRate, int)
         recState.store (RecState::Idle);
         recWritePos.store (0);
         recBuffer.setSize (2, (int) (sampleRate * 60.0), false, true, false);   // hasta 60 s de toma
+        backupLen.store (0);
+        selA.store (0.f); selB.store (1.f);
+        ++takeVersion;
         lastPreparedRate = sampleRate;
     }
 }
@@ -181,6 +185,7 @@ void RaizerProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         if (pos >= limit)
         {
+            ++takeVersion;
             recState.store (RecState::Idle);
             renderRequested.store (true);
         }
@@ -273,8 +278,14 @@ void RaizerProcessor::computePeaks (const AudioBuffer<float>& b, int numValid, i
 // Procesado "offline" de la toma: reverb -> reversa -> pitch -> gate -> filtro -> fade -> normalizar
 void RaizerProcessor::renderClip()
 {
-    const int n = jmin (recWritePos.load(), recBuffer.getNumSamples());
-    if (n < 64) return;
+    const int total = jmin (recWritePos.load(), recBuffer.getNumSamples());
+    if (total < 64) return;
+
+    // Solo se procesa la parte seleccionada de la toma (por defecto, toda)
+    int s0 = 0, s1 = total;
+    getSelectionSamples (total, s0, s1);
+    if (s1 - s0 < 64) { s0 = 0; s1 = total; }
+    const int n = s1 - s0;
 
     const double sr = currentSampleRate;
     auto P = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
@@ -291,7 +302,7 @@ void RaizerProcessor::renderClip()
     using Chans = std::array<std::vector<float>, 2>;
     Chans c;
     for (int ch = 0; ch < 2; ++ch)
-        c[(size_t) ch].assign (recBuffer.getReadPointer (ch), recBuffer.getReadPointer (ch) + n);
+        c[(size_t) ch].assign (recBuffer.getReadPointer (ch) + s0, recBuffer.getReadPointer (ch) + s1);
 
     // ---- 1) Reverb + reversa (el orden da el efecto "swell") ----
     const bool useRev = revMix > 0.001f;
@@ -477,6 +488,9 @@ void RaizerProcessor::startRecording()
 {
     stopPlayback();
     recWritePos.store (0);
+    selA.store (0.f); selB.store (1.f);
+    backupLen.store (0);
+    ++takeVersion;
     const bool wait = apvts.getRawParameterValue ("waitSignal")->load() > 0.5f;
     recState.store (wait ? RecState::Armed : RecState::Recording);
 }
@@ -485,6 +499,7 @@ void RaizerProcessor::stopRecording()
 {
     if (recState.load() == RecState::Idle) return;
     recState.store (RecState::Idle);
+    ++takeVersion;
     if (recWritePos.load() > 64) renderRequested = true;
 }
 
@@ -509,8 +524,107 @@ void RaizerProcessor::clearAll()
     stopPlayback();
     recState.store (RecState::Idle);
     recWritePos.store (0);
+    selA.store (0.f); selB.store (1.f);
+    backupLen.store (0);
+    ++takeVersion;
     renderRequested = false;
     publish (nullptr);
+}
+
+//==============================================================================
+// Selección sobre la toma cruda
+int RaizerProcessor::getTakeSamples() const
+{
+    if (recState.load() != RecState::Idle) return 0;
+    return jmax (0, jmin (recWritePos.load(), recBuffer.getNumSamples()));
+}
+
+void RaizerProcessor::getSelectionSamples (int totalLen, int& s0, int& s1) const
+{
+    const float a = jlimit (0.f, 1.f, selA.load());
+    const float b = jlimit (0.f, 1.f, selB.load());
+    s0 = jlimit (0, jmax (0, totalLen - 1), roundToInt (a * (float) totalLen));
+    s1 = jlimit (s0, totalLen, roundToInt (b * (float) totalLen));
+}
+
+void RaizerProcessor::setSelection (float a, float b)
+{
+    a = jlimit (0.f, 1.f, a);
+    b = jlimit (0.f, 1.f, b);
+    if (b < a) std::swap (a, b);
+
+    // longitud mínima: 64 muestras (y nunca menos de un 0,4 % de la toma)
+    const int len = getTakeSamples();
+    const float minLen = jmin (1.f, jmax (0.004f, 64.f / (float) jmax (1, len)));
+    if (b - a < minLen)
+    {
+        if (a + minLen <= 1.f) b = a + minLen;
+        else                   { b = 1.f; a = 1.f - minLen; }
+    }
+    selA.store (a);
+    selB.store (b);
+}
+
+void RaizerProcessor::commitSelection() { renderRequested = true; }
+
+void RaizerProcessor::selectAll()
+{
+    selA.store (0.f);
+    selB.store (1.f);
+    renderRequested = true;
+}
+
+bool RaizerProcessor::trimToSelection()
+{
+    if (recState.load() != RecState::Idle) return false;
+    const int len = getTakeSamples();
+    if (len < 64) return false;
+
+    int s0 = 0, s1 = len;
+    getSelectionSamples (len, s0, s1);
+    const int newLen = s1 - s0;
+    if (newLen < 64 || newLen >= len) return false;      // nada que recortar
+
+    // copia para poder deshacer
+    trimBackup.setSize (2, len, false, false, true);
+    for (int ch = 0; ch < 2; ++ch)
+        trimBackup.copyFrom (ch, 0, recBuffer, ch, 0, len);
+    backupSelA = selA.load();
+    backupSelB = selB.load();
+
+    // mueve la selección al principio del buffer (memmove: las zonas se solapan)
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float* d = recBuffer.getWritePointer (ch);
+        std::memmove (d, d + s0, sizeof (float) * (size_t) newLen);
+    }
+
+    recWritePos.store (newLen);
+    backupLen.store (len);
+    selA.store (0.f);
+    selB.store (1.f);
+    ++takeVersion;
+    renderRequested = true;
+    return true;
+}
+
+bool RaizerProcessor::undoTrim()
+{
+    const int len = backupLen.load();
+    if (recState.load() != RecState::Idle || len <= 0 || len > recBuffer.getNumSamples()
+        || trimBackup.getNumSamples() < len)
+        return false;
+
+    for (int ch = 0; ch < 2; ++ch)
+        recBuffer.copyFrom (ch, 0, trimBackup, ch, 0, len);
+
+    recWritePos.store (len);
+    selA.store (backupSelA);
+    selB.store (backupSelB);
+    backupLen.store (0);
+    ++takeVersion;
+    renderRequested = true;
+    return true;
 }
 
 float RaizerProcessor::getPlayProgress() const

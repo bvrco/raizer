@@ -55,15 +55,16 @@ RaizerEditor::RaizerEditor (RaizerProcessor& p)
       gateDuty (p.apvts, "gateDuty", "DUTY"), gateDepth (p.apvts, "gateDepth", "DEPTH"),
       gateSmooth (p.apvts, "gateSmooth", "SMOOTH"), gateAccel (p.apvts, "gateAccel", "ACCEL"),
       gain (p.apvts, "gain", "OUTPUT"),
-      swell (p.apvts, "swell", "Swell invertido"), thru (p.apvts, "thru", "Thru"), loop (p.apvts, "loop", "Loop"),
+      swell (p.apvts, "swell", "Swell"), thru (p.apvts, "thru", "Thru"), loop (p.apvts, "loop", "Loop"),
       syncHost (p.apvts, "syncHost", "Sync host"), autoStart (p.apvts, "waitSignal", "Auto-start"),
       patternAtt (p.apvts, "gatePattern", patternBox), rateAtt (p.apvts, "gateRate", rateBox), recLenAtt (p.apvts, "recBars", recLenBox)
 {
-    setSize (900, 600);
+    setLookAndFeel (&laf);
+    setSize (960, 658);
 
     for (auto* comp : std::initializer_list<Component*> {
             &wave, &recPad, &playPad, &dragPad, &modeReverse, &modeGate, &presetBox, &patternBox, &rateBox, &recLenBox,
-            &diceButton, &steps, &revMix, &revSize, &revDamp, &pitch, &filter, &fade, &curve, &gateDuty, &gateDepth,
+            &diceButton, &selAllBtn, &trimBtn, &undoBtn, &steps, &revMix, &revSize, &revDamp, &pitch, &filter, &fade, &curve, &gateDuty, &gateDepth,
             &gateSmooth, &gateAccel, &gain, &swell, &thru, &loop, &syncHost, &autoStart })
         addAndMakeVisible (comp);
 
@@ -75,8 +76,20 @@ RaizerEditor::RaizerEditor (RaizerProcessor& p)
     presetBox.onChange = [this] { const int id = presetBox.getSelectedId(); if (id >= 2) applyPreset (id - 2); };
 
     diceButton.setTooltip ("Patron aleatorio nuevo");
-    diceButton.setColour (TextButton::buttonColourId, Colour (0xff2c0d11));
-    diceButton.setColour (TextButton::textColourOffId, c::red);
+    swell.setTooltip ("La cola de la reverb se invierte y sube hacia el golpe");
+    selAllBtn.setTooltip ("Vuelve a seleccionar toda la toma (tambien: doble clic en la onda)");
+    trimBtn.setTooltip ("Recorta la toma a la parte seleccionada (se puede deshacer)");
+    undoBtn.setTooltip ("Deshace el ultimo recorte");
+    recLenBox.setTooltip ("Largo de la grabacion: manual o automatico por compases");
+
+    selAllBtn.onClick = [this] { proc.selectAll(); say ("Seleccion: toda la toma."); };
+    trimBtn.onClick   = [this]
+    {
+        say (proc.trimToSelection() ? "Toma recortada a la seleccion. Puedes deshacerlo."
+                                    : "Primero selecciona una parte de la toma.");
+    };
+    undoBtn.onClick   = [this] { say (proc.undoTrim() ? "Recorte deshecho." : "No hay recorte que deshacer."); };
+
     diceButton.onClick = [this]
     {
         setParam ("gateSeed", (float) Random::getSystemRandom().nextInt (10000));
@@ -104,7 +117,11 @@ RaizerEditor::RaizerEditor (RaizerProcessor& p)
     timerCallback();
 }
 
-RaizerEditor::~RaizerEditor() { stopTimer(); }
+RaizerEditor::~RaizerEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
 
 //==============================================================================
 void RaizerEditor::say (const String& m) { status = m; statusUntil = Time::getMillisecondCounter() + 4500; }
@@ -182,13 +199,22 @@ void RaizerEditor::timerCallback()
     for (auto* comp : std::initializer_list<Component*> { &steps, &patternBox, &rateBox, &diceButton, &gateDuty, &gateDepth, &gateSmooth, &gateAccel })
         comp->setAlpha (gateOn ? 1.f : 0.38f);
 
+    // barra de selección: activa solo con la toma terminada y una selección parcial
+    const bool idle = st == RS::Idle;
+    const bool take = idle && proc.getTakeSamples() > 64;
+    const bool partial = take && proc.hasPartialSelection();
+    selAllBtn.setEnabled (partial);
+    trimBtn.setEnabled (partial);
+    undoBtn.setEnabled (idle && proc.canUndoTrim());
+
     recPad.repaint(); playPad.repaint(); dragPad.repaint();
-    repaint (0, 572, getWidth(), 28);
-    repaint (24, 8, 440, 68);
+    repaint (rDock);
+    repaint (0, 626, getWidth(), 32);
+    repaint (350, 24, 120, 32);
 }
 
 //==============================================================================
-void RaizerEditor::drawPanel (Graphics& g, Rectangle<int> r, const String& title)
+void RaizerEditor::drawPanel (Graphics& g, Rectangle<int> r, const String& title, bool active)
 {
     auto f = r.toFloat();
     g.setGradientFill (ColourGradient (Colour (0xff2c0c11), f.getX(), f.getY(), Colour (0xff1a0709), f.getX(), f.getBottom(), false));
@@ -196,11 +222,62 @@ void RaizerEditor::drawPanel (Graphics& g, Rectangle<int> r, const String& title
     g.setColour (c::edge);
     g.drawRoundedRectangle (f.reduced (0.5f), 16.f, 1.f);
 
-    g.setColour (c::red);
-    g.fillRect (f.getX() + 16.f, f.getY() + 12.f, 6.f, 6.f);
+    // brillo fino en el borde superior y línea bajo el título
+    g.setColour (Colours::white.withAlpha (0.05f));
+    g.drawHorizontalLine (r.getY() + 1, f.getX() + 18.f, f.getRight() - 18.f);
+    g.drawHorizontalLine (r.getY() + 30, f.getX() + 16.f, f.getRight() - 16.f);
+
+    // piloto del panel: encendido cuando la sección está activa
+    auto led = Rectangle<float> (f.getX() + 16.f, f.getY() + 12.f, 6.f, 6.f);
+    if (active)
+    {
+        g.setColour (c::red.withAlpha (0.30f));
+        g.fillRoundedRectangle (led.expanded (3.f), 3.f);
+    }
+    g.setColour (active ? c::red : c::edge);
+    g.fillRect (led);
+
     g.setColour (c::mute);
     g.setFont (rz::ui (10.f).withExtraKerningFactor (0.3f));
     g.drawText (title, f.withTrimmedLeft (30.f).withHeight (24.f).translated (0.f, 3.f), Justification::centredLeft, false);
+}
+
+void RaizerEditor::drawDock (Graphics& g)
+{
+    auto f = rDock.toFloat();
+    g.setColour (Colour (0xff150608));
+    g.fillRoundedRectangle (f, 15.f);
+    g.setColour (c::edge);
+    g.drawRoundedRectangle (f.reduced (0.5f), 15.f, 1.f);
+
+    const int len = proc.getTakeSamples();                  // 0 mientras se graba
+    const bool take = len > 64;
+    const bool recording = proc.getRecState() != RaizerProcessor::RecState::Idle;
+    const int tx = rDock.getX() + 398;
+    auto textR = Rectangle<int> (tx, rDock.getY(), recLenBox.getX() - 12 - tx, rDock.getHeight());
+
+    g.setFont (rz::mono (11.f));
+    if (take && proc.hasPartialSelection())
+    {
+        const double sr = jmax (1.0, proc.getSampleRate());
+        const double a = (double) proc.getSelStart() * (double) len / sr;
+        const double b = (double) proc.getSelEnd() * (double) len / sr;
+        const int pct = roundToInt ((proc.getSelEnd() - proc.getSelStart()) * 100.f);
+
+        const String dot = String::fromUTF8 ("\xC2\xB7");
+        g.setColour (c::bone);
+        g.drawText (String::fromUTF8 ("SELECCI\xC3\x93N  ") + String (a, 2) + " - " + String (b, 2) + " s  " + dot + "  "
+                        + String (b - a, 2) + " s  " + dot + "  " + String (pct) + " % DE LA TOMA",
+                    textR, Justification::centredLeft, false);
+    }
+    else
+    {
+        g.setColour (c::mute);
+        g.drawText (recording ? String ("GRABANDO... AL PARAR PODRAS SELECCIONAR")
+                              : take ? String ("ARRASTRA SOBRE LA TOMA PARA ELEGIR LA PARTE CON EFECTO")
+                                     : String ("GRABA UNA TOMA PARA SELECCIONAR Y RECORTAR"),
+                    textR, Justification::centredLeft, false);
+    }
 }
 
 void RaizerEditor::paint (Graphics& g)
@@ -251,80 +328,101 @@ void RaizerEditor::paint (Graphics& g)
     g.drawText (String (roundToInt (proc.getHostBpm())) + " BPM  4/4", chip, Justification::centred, false);
 
     // escala "riser": marcas que crecen hacia la derecha
-    const int ticks = 72;
+    const int ticks = 76;
     for (int i = 0; i < ticks; ++i)
     {
         const float t = (float) i / (float) (ticks - 1);
-        const float x = 24.f + t * 852.f;
+        const float x = 24.f + t * 910.f;
         g.setColour (c::deep.interpolatedWith (c::red, t).withAlpha (0.25f + 0.75f * t));
-        g.fillRect (x, 80.f - (2.f + 5.f * t), 1.5f, 2.f + 5.f * t);
+        g.fillRect (x, 74.f - (2.f + 5.f * t), 1.5f, 2.f + 5.f * t);
     }
 
+    // ----- barra de selección y paneles -----
+    drawDock (g);
+
+    const bool gateOn = proc.apvts.getRawParameterValue ("gateOn")->load() > 0.5f;
     drawPanel (g, rReverb, "REVERB");
     drawPanel (g, rRiser,  "RISER");
-    drawPanel (g, rGate,   "GATE / TROCEADO");
+    drawPanel (g, rGate,   "GATE / TROCEADO", gateOn);
     drawPanel (g, rOutput, "OUTPUT");
 
-    // pie
+    // separadores internos
+    g.setColour (Colours::white.withAlpha (0.06f));
+    g.drawVerticalLine (rReverb.getX() + 304, (float) rReverb.getY() + 44.f, (float) rReverb.getBottom() - 18.f);
+    g.drawVerticalLine (rGate.getX() + 332,   (float) rGate.getY() + 44.f,   (float) rGate.getBottom() - 18.f);
+
+    // ----- pie -----
     g.setFont (rz::mono (11.f));
     if (Time::getMillisecondCounter() < statusUntil)
     {
         g.setColour (c::bone);
-        g.drawText (status, 24, 576, 640, 18, Justification::centredLeft, false);
+        g.drawText (status, 24, 632, 680, 18, Justification::centredLeft, false);
     }
     else
     {
         g.setColour (c::mute);
-        g.drawText ("Pon Raizer en un canal del mixer, pulsa REC y dale Play. Luego arrastra el resultado.", 24, 576, 640, 18, Justification::centredLeft, false);
+        g.drawText (proc.getTakeSamples() > 64
+                        ? String ("Elige la parte de la toma que quieres, ajusta el efecto y arrastra el resultado al playlist.")
+                        : String ("Pon Raizer en un canal del mixer, pulsa REC y dale Play. Luego arrastra el resultado."),
+                    24, 632, 700, 18, Justification::centredLeft, false);
     }
     g.setColour (c::red);
-    g.drawText ("RAIZER  /  bvrco.flp", Rectangle<int> (676, 576, 200, 18), Justification::centredRight, false);
+    g.drawText ("RAIZER  /  bvrco.flp", Rectangle<int> (736, 632, 200, 18), Justification::centredRight, false);
 }
 
 //==============================================================================
 void RaizerEditor::resized()
 {
-    recPad.setBounds  (24, 88, 176, 60);
-    playPad.setBounds (24, 156, 176, 60);
-    dragPad.setBounds (24, 224, 176, 62);
-    wave.setBounds (212, 88, 664, 198);
+    // ---- escenario: pads a la izquierda, onda a la derecha ----
+    recPad.setBounds  (24, 80, 180, 64);
+    playPad.setBounds (24, 156, 180, 64);
+    dragPad.setBounds (24, 232, 180, 64);
+    wave.setBounds (216, 80, 720, 216);
 
-    presetBox.setBounds (476, 24, 160, 32);
-    modeReverse.setBounds (648, 18, 112, 44);
-    modeGate.setBounds (764, 18, 112, 44);
+    // ---- barra de selección / recorte ----
+    rDock = { 24, 304, 912, 30 };
+    selAllBtn.setBounds (rDock.getX() + 6,   rDock.getY() + 2, 148, 26);
+    trimBtn.setBounds   (rDock.getX() + 162, rDock.getY() + 2, 104, 26);
+    undoBtn.setBounds   (rDock.getX() + 274, rDock.getY() + 2, 104, 26);
+    recLenBox.setBounds (rDock.getRight() - 6 - 148, rDock.getY() + 2, 148, 26);
 
-    rReverb = { 24, 298, 420, 126 };
-    rRiser  = { 456, 298, 420, 126 };
-    rGate   = { 24, 436, 560, 134 };
-    rOutput = { 596, 436, 280, 134 };
+    // ---- cabecera ----
+    presetBox.setBounds   (536, 24, 160, 32);
+    modeReverse.setBounds (708, 18, 112, 44);
+    modeGate.setBounds    (824, 18, 112, 44);
+
+    // ---- paneles ----
+    rReverb = { 24,  346, 450, 128 };
+    rRiser  = { 486, 346, 450, 128 };
+    rGate   = { 24,  484, 600, 140 };
+    rOutput = { 636, 484, 300, 140 };
 
     // Reverb
-    revMix.setBounds  (rReverb.getX() + 14,  rReverb.getY() + 28, 82, 94);
-    revSize.setBounds (rReverb.getX() + 100, rReverb.getY() + 28, 82, 94);
-    revDamp.setBounds (rReverb.getX() + 186, rReverb.getY() + 28, 82, 94);
-    swell.setBounds   (rReverb.getX() + 284, rReverb.getY() + 52, 128, 24);
+    revMix.setBounds  (rReverb.getX() + 20,  rReverb.getY() + 32, 88, 92);
+    revSize.setBounds (rReverb.getX() + 116, rReverb.getY() + 32, 88, 92);
+    revDamp.setBounds (rReverb.getX() + 212, rReverb.getY() + 32, 88, 92);
+    swell.setBounds   (rReverb.getX() + 322, rReverb.getY() + 58, 110, 24);
 
     // Riser
-    pitch.setBounds  (rRiser.getX() + 14,  rRiser.getY() + 28, 88, 94);
-    filter.setBounds (rRiser.getX() + 108, rRiser.getY() + 28, 88, 94);
-    fade.setBounds   (rRiser.getX() + 202, rRiser.getY() + 28, 88, 94);
-    curve.setBounds  (rRiser.getX() + 296, rRiser.getY() + 28, 88, 94);
+    pitch.setBounds  (rRiser.getX() + 20,  rRiser.getY() + 32, 92, 92);
+    filter.setBounds (rRiser.getX() + 118, rRiser.getY() + 32, 92, 92);
+    fade.setBounds   (rRiser.getX() + 216, rRiser.getY() + 32, 92, 92);
+    curve.setBounds  (rRiser.getX() + 314, rRiser.getY() + 32, 92, 92);
 
     // Gate
-    steps.setBounds       (rGate.getX() + 16,  rGate.getY() + 36, 300, 30);
-    patternBox.setBounds  (rGate.getX() + 16,  rGate.getY() + 84, 130, 28);
-    rateBox.setBounds     (rGate.getX() + 154, rGate.getY() + 84, 84, 28);
-    diceButton.setBounds  (rGate.getX() + 246, rGate.getY() + 84, 40, 28);
-    gateDuty.setBounds    (rGate.getX() + 326, rGate.getY() + 34, 58, 94);
-    gateDepth.setBounds   (rGate.getX() + 388, rGate.getY() + 34, 58, 94);
-    gateSmooth.setBounds  (rGate.getX() + 450, rGate.getY() + 34, 58, 94);
-    gateAccel.setBounds   (rGate.getX() + 512, rGate.getY() + 34, 44, 94);
+    steps.setBounds      (rGate.getX() + 20,  rGate.getY() + 44, 300, 32);
+    patternBox.setBounds (rGate.getX() + 20,  rGate.getY() + 94, 140, 28);
+    rateBox.setBounds    (rGate.getX() + 168, rGate.getY() + 94, 88, 28);
+    diceButton.setBounds (rGate.getX() + 264, rGate.getY() + 94, 56, 28);
+    gateDuty.setBounds   (rGate.getX() + 344, rGate.getY() + 36, 62, 98);
+    gateDepth.setBounds  (rGate.getX() + 406, rGate.getY() + 36, 62, 98);
+    gateSmooth.setBounds (rGate.getX() + 468, rGate.getY() + 36, 62, 98);
+    gateAccel.setBounds  (rGate.getX() + 530, rGate.getY() + 36, 62, 98);
 
     // Output
-    thru.setBounds      (rOutput.getX() + 16, rOutput.getY() + 30, 130, 22);
-    loop.setBounds      (rOutput.getX() + 16, rOutput.getY() + 54, 130, 22);
-    syncHost.setBounds  (rOutput.getX() + 16, rOutput.getY() + 78, 130, 22);
-    autoStart.setBounds (rOutput.getX() + 16, rOutput.getY() + 102, 130, 22);
-    recLenBox.setBounds (rOutput.getX() + 150, rOutput.getY() + 32, 116, 26);
-    gain.setBounds      (rOutput.getX() + 168, rOutput.getY() + 60, 90, 70);
+    thru.setBounds      (rOutput.getX() + 20, rOutput.getY() + 38,  130, 22);
+    loop.setBounds      (rOutput.getX() + 20, rOutput.getY() + 62,  130, 22);
+    syncHost.setBounds  (rOutput.getX() + 20, rOutput.getY() + 86,  130, 22);
+    autoStart.setBounds (rOutput.getX() + 20, rOutput.getY() + 110, 130, 22);
+    gain.setBounds      (rOutput.getX() + 168, rOutput.getY() + 34, 112, 102);
 }

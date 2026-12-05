@@ -20,7 +20,12 @@ private:
     void say (const juce::String& message);
     void beginFileDrag();
     void showExportMenu();
-    void drawPanel (juce::Graphics&, juce::Rectangle<int>, const juce::String& title);
+    void drawPanel (juce::Graphics&, juce::Rectangle<int>, const juce::String& title, bool active = true);
+    void drawDock (juce::Graphics&);
+
+    // Primero: el estilo se destruye el último (después de todos los componentes que lo usan)
+    rz::LookAndFeel laf;
+    juce::TooltipWindow tooltipWindow { this, 450 };
 
     RaizerProcessor& proc;
 
@@ -32,7 +37,13 @@ private:
     rz::ModeButton modeReverse, modeGate;
     juce::ComboBox presetBox;
     rz::Choice patternBox, rateBox, recLenBox;
-    juce::TextButton diceButton { "RND" };
+    rz::ToolButton diceButton { "RND" };
+
+    // Barra de selección / recorte (bajo la onda)
+    rz::ToolButton selAllBtn { "SELECCIONAR TODO" };
+    rz::ToolButton trimBtn   { "RECORTAR", rz::ToolButton::Accent };
+    rz::ToolButton undoBtn   { "DESHACER" };
+
     rz::StepView steps;
 
     rz::Knob revMix, revSize, revDamp;
@@ -43,7 +54,7 @@ private:
 
     juce::AudioProcessorValueTreeState::ComboBoxAttachment patternAtt, rateAtt, recLenAtt;
 
-    juce::Rectangle<int> rReverb, rRiser, rGate, rOutput;
+    juce::Rectangle<int> rDock, rReverb, rRiser, rGate, rOutput;
     juce::String status;
     juce::uint32 statusUntil = 0;
     std::unique_ptr<juce::FileChooser> chooser;
